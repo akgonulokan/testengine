@@ -1,9 +1,3 @@
-"""Manifest üretimi ve doğrulaması.
-
-Manifest, bir snapshot'ın kimlik belgesidir: hangi sembol, hangi bar aralığı,
-kaç satır, borsa metadata'sı ve hangi sha256. Bir dosya değişirse yükleme durur.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -17,7 +11,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 class ManifestError(RuntimeError):
-    """Manifest okunamadı veya sözleşmeye uymuyor."""
+    pass
 
 
 def sha256_file(path: Path, chunk_size: int = 1 << 20) -> str:
@@ -36,7 +30,6 @@ CODE_HASH_SUFFIXES = (".py",)
 
 
 def code_hash(root: Path | None = None) -> str:
-    """Koşu çıktısına yazılan kod kimliği (`src/` ve `scripts/` altındaki `.py` dosyaları)."""
     root = root or PROJECT_ROOT
     files: list[Path] = []
     for dirname in CODE_HASH_DIRS:
@@ -77,7 +70,6 @@ def build_manifest(
     source: str = "binanceusdm",
     extra: dict | None = None,
 ) -> dict:
-    """Snapshot dizinini tarayıp manifest sözlüğü üret."""
     root = Path(root)
     symbol_meta = symbol_meta or {}
     entries: dict[str, dict] = {}

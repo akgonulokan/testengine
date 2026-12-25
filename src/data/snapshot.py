@@ -1,15 +1,3 @@
-"""Dondurulmuş snapshot yükleme: ağ yok, doğrulama var.
-
-Her yüklemede:
-  - manifest okunur ve zorunlu sembol metadata alanları kontrol edilir
-  - `verify=True` iken her dosyanın sha256'sı manifest ile doğrulanır
-  - OHLCV sözleşmesi (sonlu, OHLC tutarlı, negatif olmayan hacim, boşluksuz)
-    ve satır sayısı / ilk-son bar tarihleri kontrol edilir
-  - funding dosyası zorunludur; tz-aware, sonlu olmalı ve dönemi kapsamalıdır
-
-Eksik veya bozuk veri sessizce geçmez; `SnapshotError` fırlatır.
-"""
-
 from __future__ import annotations
 
 import math
@@ -28,7 +16,7 @@ _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
 class SnapshotError(RuntimeError):
-    """Snapshot sözleşmesi ihlali."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -168,9 +156,6 @@ def _validate(snapshot: Snapshot, verify: bool) -> None:
         except DataValidationError as exc:
             raise SnapshotError(str(exc)) from exc
 
-        # Funding dönemi kapsamalı: ilk funding olayı ilk bardan en fazla 8 saat
-        # sonra olabilir (8h'lik funding kadansı), son olay son bardan en fazla
-        # 8 saat önce.
         if funding.index[0] > frame.index[0] + pd.Timedelta(hours=8):
             raise SnapshotError(
                 f"{symbol}: funding ilk barı kapsamıyor "
