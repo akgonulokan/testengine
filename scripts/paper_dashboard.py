@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 import sys
 import time
 import urllib.parse
@@ -30,6 +31,27 @@ _PRICE_CACHE: dict[str, object] = {"ts": 0.0, "prices": {}}
 _KLINE_CACHE: dict[tuple[str, str], tuple[float, pd.DataFrame]] = {}
 _HTTP = requests.Session()
 _HTTP.headers.update({"User-Agent": "Mozilla/5.0"})
+_SAFE_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_SAFE_SYMBOL_RE = re.compile(r"^[A-Z0-9]{2,20}$")
+
+
+def _resolve_session_dir(session_id: str, paper_root: Path | None) -> Path:
+    if not session_id or ".." in session_id or not _SAFE_ID_RE.match(session_id):
+        raise ValueError("invalid session")
+    root = (paper_root if paper_root is not None else PROJECT_ROOT / "paper_runs").resolve()
+    sdir = (root / session_id).resolve()
+    try:
+        sdir.relative_to(root)
+    except ValueError as exc:
+        raise ValueError("invalid session") from exc
+    return sdir
+
+
+def _validate_symbol(symbol: str) -> str:
+    sym = str(symbol or "").strip().upper()
+    if not _SAFE_SYMBOL_RE.match(sym):
+        raise ValueError("invalid symbol")
+    return sym
 
 
 def _fetch_live_prices(timeout: float = 8.0) -> tuple[dict[str, float], str]:
@@ -125,8 +147,7 @@ def build_overview_payload(
     paper_root: Path | None = None,
     allow_live: bool = True,
 ) -> dict:
-    root = paper_root if paper_root is not None else PROJECT_ROOT / "paper_runs"
-    sdir = root / session_id
+    sdir = _resolve_session_dir(session_id, paper_root)
     state = _read_state(sdir)
     eq_rows = _read_csv_rows(sdir / "equity.csv")
     trade_rows = _read_csv_rows(sdir / "trades.csv")
@@ -360,6 +381,8 @@ def build_chart_payload(
     allow_live: bool = True,
 ) -> dict:
     bars = min(max(50, int(bars)), 900)
+    symbol = _validate_symbol(symbol)
+    sdir = _resolve_session_dir(session_id, paper_root)
     tf = "4h"
     fb_snap = snapshot_fallback or "2021-2026-4h-top12"
 
@@ -380,6 +403,19 @@ def build_chart_payload(
         p2.kama_slow,
     )
     overlay_name = "KAMA(12,2,24)"
+
+    state = _read_state(sdir)
+    raw_pos = (state.get("positions", {}) or {}).get(symbol)
+    open_pos = None
+    if raw_pos is not None:
+        et_val = raw_pos.get("entry_time")
+        open_pos = {
+            "direction": int(raw_pos["direction"]),
+            "entry_price": float(raw_pos["entry_price"]),
+            "stop_price": float(raw_pos["stop_price"]),
+            "qty": float(raw_pos["qty"]),
+            "entry_time": int(pd.Timestamp(et_val).timestamp()) if et_val else None,
+        }
 
     htf_ema_full = feat["close"].ewm(span=168, adjust=False).mean()
     tail = feat.iloc[-bars:]
@@ -409,21 +445,6 @@ def build_chart_payload(
             signals.append({"time": ts, "direction": 1, "price": float(row["low"])})
         if bool(row["short_sig"]):
             signals.append({"time": ts, "direction": -1, "price": float(row["high"])})
-
-    root = paper_root if paper_root is not None else PROJECT_ROOT / "paper_runs"
-    sdir = root / session_id
-    state = _read_state(sdir)
-    raw_pos = (state.get("positions", {}) or {}).get(symbol)
-    open_pos = None
-    if raw_pos is not None:
-        et_val = raw_pos.get("entry_time")
-        open_pos = {
-            "direction": int(raw_pos["direction"]),
-            "entry_price": float(raw_pos["entry_price"]),
-            "stop_price": float(raw_pos["stop_price"]),
-            "qty": float(raw_pos["qty"]),
-            "entry_time": int(pd.Timestamp(et_val).timestamp()) if et_val else None,
-        }
 
     min_ts = candles[0]["time"] if candles else 0
     sim_trades = _simulate_chart_trades(
@@ -470,7 +491,7 @@ HTML_PAGE = """<!DOCTYPE html>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Paper Trading</title>
-  <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js" integrity="sha384-6pZys+XyCH0tACkmBDDBmI3cqbXjHWKKPtaZLx45PUShrKwmpQljmRsBkU58Ln1F" crossorigin="anonymous"></script>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -654,6 +675,16 @@ function fmtLocalIso(iso) {
   }) + " (Yerel)";
 }
 
+function esc(v) {
+  return String(v).replace(/[&<>"']/g, c => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  }[c]));
+}
+
 function fmtUsd(v) {
   return "$" + Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -682,7 +713,7 @@ async function loadPortfolio() {
     document.getElementById("sleeve-wrap").style.display = single ? "none" : "inline";
     document.getElementById("card-sel-eq").style.display = single ? "none" : "block";
     const sel = document.getElementById("sleeve-select");
-    sel.innerHTML = p.sleeves.map(s => `<option value="${s.session}">${s.session} (${fmtUsd(s.equity)})</option>`).join("");
+    sel.innerHTML = p.sleeves.map(s => `<option value="${esc(s.session)}">${esc(s.session)} (${esc(fmtUsd(s.equity))})</option>`).join("");
     currentSession = p.sleeves[0].session;
     sel.value = currentSession;
     initializedSleeves = true;
@@ -714,7 +745,7 @@ async function loadOverview(resetSyms = false) {
 
   const sel = document.getElementById("sym-select");
   if (resetSyms || !sel.options.length) {
-    sel.innerHTML = d.symbols.map(s => `<option value="${s}">${s}</option>`).join("");
+    sel.innerHTML = d.symbols.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join("");
     if (d.open_positions.length) sel.value = d.open_positions[0].symbol;
     loadChart();
   }
@@ -729,13 +760,13 @@ async function loadOverview(resetSyms = false) {
     posBody.innerHTML = `<tr><td colspan="6" style="color:var(--muted);">Açık pozisyon yok</td></tr>`;
   } else {
     posBody.innerHTML = d.open_positions.map(p => `
-      <tr class="clickable" onclick="selectSymbol('${p.symbol}')">
-        <td><b>${p.symbol}</b></td>
-        <td class="${p.direction === 1 ? "pos" : "neg"}">${p.side}</td>
+      <tr class="clickable" data-sym="${esc(p.symbol)}" onclick="selectSymbol(this.dataset.sym)">
+        <td><b>${esc(p.symbol)}</b></td>
+        <td class="${p.direction === 1 ? "pos" : "neg"}">${esc(p.side)}</td>
         <td>${p.entry_price.toFixed(4)}</td>
         <td>${p.mark_price.toFixed(4)}</td>
         <td>${p.stop_price.toFixed(4)} (${p.stop_dist_pct.toFixed(1)}%)</td>
-        <td class="${p.upnl >= 0 ? "pos" : "neg"}">${p.upnl >= 0 ? "+" : ""}${fmtUsd(p.upnl)}</td>
+        <td class="${p.upnl >= 0 ? "pos" : "neg"}">${p.upnl >= 0 ? "+" : ""}${esc(fmtUsd(p.upnl))}</td>
       </tr>
     `).join("");
   }
@@ -745,20 +776,20 @@ async function loadOverview(resetSyms = false) {
     trBody.innerHTML = `<tr><td colspan="6" style="color:var(--muted);">Henüz kapanan işlem yok</td></tr>`;
   } else {
     trBody.innerHTML = d.trades.map(t => `
-      <tr class="clickable" onclick="selectSymbol('${t.symbol}')">
-        <td><b>${t.symbol}</b></td>
-        <td class="${t.side === "LONG" ? "pos" : "neg"}">${t.side}</td>
+      <tr class="clickable" data-sym="${esc(t.symbol)}" onclick="selectSymbol(this.dataset.sym)">
+        <td><b>${esc(t.symbol)}</b></td>
+        <td class="${t.side === "LONG" ? "pos" : "neg"}">${esc(t.side)}</td>
         <td>${t.entry_price.toFixed(4)}</td>
         <td>${t.exit_price.toFixed(4)}</td>
-        <td>${t.reason}</td>
-        <td class="${t.net_pnl >= 0 ? "pos" : "neg"}">${t.net_pnl >= 0 ? "+" : ""}${fmtUsd(t.net_pnl)}</td>
+        <td>${esc(t.reason)}</td>
+        <td class="${t.net_pnl >= 0 ? "pos" : "neg"}">${t.net_pnl >= 0 ? "+" : ""}${esc(fmtUsd(t.net_pnl))}</td>
       </tr>
     `).join("");
   }
 
   const evBox = document.getElementById("events-box");
   evBox.innerHTML = d.events.length
-    ? d.events.map(l => `<div>${l.replace(/^\\[([^\\]]+)\\]/, (_, ts) => "[" + fmtLocalIso(ts) + "]")}</div>`).join("")
+    ? d.events.map(l => `<div>${esc(l.replace(/^\\[([^\\]]+)\\]/, (_, ts) => "[" + fmtLocalIso(ts) + "]"))}</div>`).join("")
     : "Henüz olay yok.";
 }
 
@@ -888,13 +919,20 @@ setInterval(() => loadOverview(false), 15000);
 
 
 def make_handler(session_ids: list[str], snapshot_fallback: str | None):
+    allowed_sessions = set(session_ids)
     default_sid = session_ids[0]
 
     class DashboardHandler(BaseHTTPRequestHandler):
-        def _send_json(self, payload: dict) -> None:
+        def _send_security_headers(self) -> None:
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+
+        def _send_json(self, payload: dict, status: HTTPStatus = HTTPStatus.OK) -> None:
             body = json.dumps(payload).encode("utf-8")
-            self.send_response(HTTPStatus.OK)
+            self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
+            self._send_security_headers()
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -907,23 +945,38 @@ def make_handler(session_ids: list[str], snapshot_fallback: str | None):
                 self._send_json(build_portfolio_payload(session_ids))
                 return
             if parsed.path == "/api/overview":
-                self._send_json(build_overview_payload(sid))
+                if sid not in allowed_sessions:
+                    self._send_json({"error": "invalid session"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                try:
+                    payload = build_overview_payload(sid)
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json(payload)
                 return
             if parsed.path == "/api/chart":
+                if sid not in allowed_sessions:
+                    self._send_json({"error": "invalid session"}, status=HTTPStatus.BAD_REQUEST)
+                    return
                 sym = (qs.get("symbol") or ["BTCUSDT"])[0]
-                bars = int((qs.get("bars") or ["300"])[0])
-                self._send_json(
-                    build_chart_payload(
+                try:
+                    bars = int((qs.get("bars") or ["300"])[0])
+                    payload = build_chart_payload(
                         sid,
                         sym,
                         bars=bars,
                         snapshot_fallback=snapshot_fallback,
                     )
-                )
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json(payload)
                 return
             body = HTML_PAGE.encode("utf-8")
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self._send_security_headers()
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import os
+import re
 import sys
 import time
 from contextlib import contextmanager
@@ -62,7 +63,14 @@ def _pid_is_alive(pid: int) -> bool:
 
 @contextmanager
 def _session_lock(session_id: str, run_dir: Path | None = None):
-    lock_dir = Path(run_dir) if run_dir is not None else (PROJECT_ROOT / "paper_runs" / session_id)
+    if run_dir is not None:
+        lock_dir = Path(run_dir)
+    else:
+        if not session_id or ".." in session_id or not re.match(r"^[A-Za-z0-9._-]+$", session_id):
+            raise ValueError(f"Geçersiz session_id: {session_id!r}")
+        base = (PROJECT_ROOT / "paper_runs").resolve()
+        lock_dir = (base / session_id).resolve()
+        lock_dir.relative_to(base)
     lock_dir.mkdir(parents=True, exist_ok=True)
     lock_path = lock_dir / "session.lock"
     if lock_path.exists():

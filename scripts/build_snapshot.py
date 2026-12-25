@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import time
 from pathlib import Path
@@ -170,8 +171,11 @@ def main() -> int:
     args = parser.parse_args()
 
     symbols = args.symbols or [f"{s[:-4]}/USDT:USDT" for s in SYMBOLS]
-    out_root = Path(args.out) if args.out else DATA_ROOT / "snapshots"
-    root = out_root / args.snapshot_id
+    if not args.snapshot_id or ".." in args.snapshot_id or not re.match(r"^[A-Za-z0-9._-]+$", args.snapshot_id):
+        raise ValueError(f"Geçersiz snapshot_id: {args.snapshot_id!r}")
+    out_root = (Path(args.out) if args.out else DATA_ROOT / "snapshots").resolve()
+    root = (out_root / args.snapshot_id).resolve()
+    root.relative_to(out_root)
     (root / "ohlcv").mkdir(parents=True, exist_ok=True)
     (root / "funding").mkdir(parents=True, exist_ok=True)
 

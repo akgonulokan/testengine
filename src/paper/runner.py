@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 from dataclasses import asdict, dataclass, field, fields
 from datetime import date
 from pathlib import Path
@@ -24,6 +25,7 @@ from src.engine.portfolio import PortfolioConfig, SymbolData, _align_funding, _l
 from src.engine.position import Position
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 TRADE_COLUMNS = [f.name for f in fields(Trade)]
 EQUITY_COLUMNS = ["timestamp", "equity", "cash", "in_market", "positions_count", "peak_equity", "drawdown_pct"]
 
@@ -197,11 +199,15 @@ class PaperEngine:
         self.paper_cfg = paper_cfg
         self.cfg = portfolio_cfg if portfolio_cfg is not None else paper_cfg.to_portfolio_config()
         self.fill_model = FillModel(self.cfg.fill)
-        self.run_dir = (
-            Path(run_dir)
-            if run_dir is not None
-            else PROJECT_ROOT / "paper_runs" / paper_cfg.session_id
-        )
+        if run_dir is not None:
+            self.run_dir = Path(run_dir)
+        else:
+            sid = paper_cfg.session_id
+            if not sid or ".." in sid or not _SAFE_SESSION_RE.match(sid):
+                raise ValueError(f"Geçersiz session_id: {sid!r}")
+            base = (PROJECT_ROOT / "paper_runs").resolve()
+            self.run_dir = (base / sid).resolve()
+            self.run_dir.relative_to(base)
         self.run_dir.mkdir(parents=True, exist_ok=True)
 
         self.state_path = self.run_dir / "state.json"

@@ -22,7 +22,7 @@ To persist snapshots or open the dashboard from Docker:
 
 ```bash
 docker run --rm -v "$(pwd)/data:/app/data" testengine python scripts/build_snapshot.py --snapshot-id 2021-2026-4h --timeframe 4h --start 2021-11-01 --end 2026-11-01
-docker run --rm -p 8501:8501 -v "$(pwd)/paper_runs:/app/paper_runs" testengine python scripts/paper_dashboard.py --session live-4h --host 0.0.0.0 --port 8501
+docker run --rm -p 127.0.0.1:8501:8501 -v "$(pwd)/paper_runs:/app/paper_runs" testengine python scripts/paper_dashboard.py --session live-4h --host 0.0.0.0 --port 8501
 ```
 
 ## Usage

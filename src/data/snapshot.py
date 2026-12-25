@@ -13,6 +13,7 @@ Eksik veya bozuk veri sessizce geçmez; `SnapshotError` fırlatır.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from src.data.manifest import ManifestError, read_manifest, sha256_file
 from src.validation import DataValidationError, assert_finite, validate_ohlcv_frame
 
 REQUIRED_META_KEYS = ("tick_size", "step_size", "min_notional", "mmr")
+_SAFE_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
 class SnapshotError(RuntimeError):
@@ -78,8 +80,14 @@ def load_snapshot(
     root: Path | None = None,
     verify: bool = True,
 ) -> Snapshot:
-    base = Path(root) if root is not None else DATA_ROOT / "snapshots"
-    snap_root = base / snapshot_id
+    if not snapshot_id or ".." in snapshot_id or not _SAFE_ID_RE.match(snapshot_id):
+        raise SnapshotError(f"Geçersiz snapshot_id: {snapshot_id!r}")
+    base = (Path(root) if root is not None else DATA_ROOT / "snapshots").resolve()
+    snap_root = (base / snapshot_id).resolve()
+    try:
+        snap_root.relative_to(base)
+    except ValueError as exc:
+        raise SnapshotError(f"Geçersiz snapshot_id yolu: {snapshot_id!r}") from exc
 
     if not snap_root.exists():
         raise SnapshotError(f"Snapshot bulunamadı: {snap_root}")
