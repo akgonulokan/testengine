@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Test / cache
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Runtime outputs and live paper trading state
+runs/
+paper_runs/
+
+# Local Windows launcher scripts (contain host-specific paths)
+scripts/*.bat
+
+# Market data snapshots (generated via scripts/build_snapshot.py)
+data/snapshots/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

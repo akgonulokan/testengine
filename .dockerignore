@@ -1,0 +1,6 @@
+data/
+runs/
+paper_runs/
+.pytest_cache/
+__pycache__/
+.git/

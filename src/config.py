@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DATA_ROOT = PROJECT_ROOT / "data"
+RUNS_ROOT = PROJECT_ROOT / "runs"
+
+SYMBOLS = [
+    "BTCUSDT",
+    "ETHUSDT",
+    "BNBUSDT",
+    "SOLUSDT",
+    "XRPUSDT",
+    "ADAUSDT",
+    "DOGEUSDT",
+    "AVAXUSDT",
+    "LINKUSDT",
+    "LTCUSDT",
+    "DOTUSDT",
+    "TRXUSDT",
+]
+
+INIT_CASH = 1000.0
+
+SNAPSHOT_ID = "2021-2026-4h-top12"
+DATA_START = "2021-11-01"
+DATA_END = "2026-11-01"
+
+IS_START = "2021-11-01"
+IS_END = "2024-01-01"
+VAL_START = "2024-01-01"
+VAL_END = "2025-01-01"
+BURNED_START = "2025-01-01"
+BURNED_END = "2026-01-01"
+HOLDOUT_START = "2026-01-01"
+HOLDOUT_END = "2026-11-01"
+
+
+@dataclass(frozen=True)
+class Period:
+
+    label: str
+    start: str
+    end: str
+
+
+IS = Period("IS", IS_START, IS_END)
+VALIDATION = Period("VALIDATION", VAL_START, VAL_END)
+BURNED = Period("BURNED", BURNED_START, BURNED_END)
+HOLDOUT = Period("HOLDOUT", HOLDOUT_START, HOLDOUT_END)
+FULL = Period("FULL", DATA_START, DATA_END)
+
+PERIODS = {
+    "FULL": FULL,
+    "IS": IS,
+    "VALIDATION": VALIDATION,
+    "BURNED": BURNED,
+    "HOLDOUT": HOLDOUT,
+}
+
+COMMISSION_PCT = 0.0004
+HALF_SPREAD_PCT = 0.0005
+IMPACT_COEF = 0.10
+LATENCY_BARS = 0
+
+RISK_PCT = 0.01
+TRAILING_ATR_MULT = 3.0
+DAILY_MAX_LOSS_PCT = 0.05
+
+MAX_CONCURRENT_POSITIONS = 3
+MAX_SAME_DIRECTION = 2
+GROSS_CAP = 3.0
+PER_SYMBOL_CAP = 0.50
+MAX_PARTICIPATION = 0.01
+
+MAINTENANCE_MARGIN_RATE = {
+    "BTCUSDT": 0.004,
+    "ETHUSDT": 0.005,
+    "BNBUSDT": 0.005,
+    "SOLUSDT": 0.01,
+    "XRPUSDT": 0.01,
+    "ADAUSDT": 0.01,
+    "DOGEUSDT": 0.01,
+    "AVAXUSDT": 0.01,
+    "LINKUSDT": 0.01,
+    "LTCUSDT": 0.01,
+    "DOTUSDT": 0.01,
+    "TRXUSDT": 0.01,
+}
