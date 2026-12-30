@@ -101,7 +101,7 @@ def _run_once(
             start_from_now=True,
             server_time_ms=server_now_ms,
         )
-        _print_summary(engine, snapshot, processed)
+        _print_summary(engine, engine.last_snapshot or snapshot, processed)
         return 0
 
 

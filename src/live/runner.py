@@ -191,6 +191,8 @@ class LiveEngine:
         self.executions_path = self.run_dir / "executions.csv"
         self.equity_path = self.run_dir / "equity.csv"
         self.state = self._load_or_init_state()
+        self.last_snapshot: ExchangeSnapshot | None = None
+        self._bar_traded = False
 
     def _load_or_init_state(self) -> LiveState:
         expected_meta = self.cfg.meta_dict()
@@ -421,6 +423,7 @@ class LiveEngine:
             reduce_only=True,
             client_order_id=cid,
         )
+        self._bar_traded = True
         self._cancel_symbol_stops(sym, snapshot, pos.stop_order_id)
         self.state.positions.pop(sym, None)
         self._record_execution(
@@ -514,6 +517,8 @@ class LiveEngine:
         st = self.state
 
         self.reconcile(snapshot, rules_map, now_ts)
+        self.last_snapshot = snapshot
+        self._bar_traded = False
 
         if start_from_now and st.last_bar_time is None:
             st.last_bar_time = bar_t
@@ -577,6 +582,7 @@ class LiveEngine:
                 )
 
         if st.last_bar_time is not None and bar_t <= st.last_bar_time:
+            snapshot = self._refresh_snapshot_if_traded(snapshot, symbols, now_ts)
             st.last_equity = float(snapshot.equity)
             self.save_state()
             return 0
@@ -650,12 +656,29 @@ class LiveEngine:
                 st.bars_processed + 1,
             )
 
+        snapshot = self._refresh_snapshot_if_traded(snapshot, symbols, now_ts)
         st.last_equity = float(snapshot.equity)
         st.last_bar_time = bar_t
         st.bars_processed += 1
         self.save_state()
         self._record_equity(bar_t, snapshot)
         return 1
+
+    def _refresh_snapshot_if_traded(
+        self,
+        snapshot: ExchangeSnapshot,
+        symbols: list[str],
+        now_ts: pd.Timestamp,
+    ) -> ExchangeSnapshot:
+        if self._bar_traded and not self.cfg.dry_run and hasattr(self.executor, "fetch_snapshot"):
+            try:
+                snapshot = self.executor.fetch_snapshot(tuple(symbols))
+                if snapshot.equity > self.state.peak_equity:
+                    self.state.peak_equity = float(snapshot.equity)
+            except Exception as exc:
+                self._event(now_ts, f"POST_TRADE_SNAPSHOT_FAILED: {exc}")
+        self.last_snapshot = snapshot
+        return snapshot
 
     def _entries(
         self,
@@ -813,6 +836,7 @@ class LiveEngine:
                 reduce_only=False,
                 client_order_id=cid,
             )
+            self._bar_traded = True
             fill_price = fill.avg_price if fill.avg_price > 0 else entry_ref
             stop_price = round_price_tick(fill_price - stop_distance * direction, -direction, rules.tick_size)
             self._record_execution(

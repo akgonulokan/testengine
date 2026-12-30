@@ -380,6 +380,24 @@ def test_process_latest_bar_anchor_entry_and_stop_failure(tmp_path: Path) -> Non
     assert len(rows) == 1
     assert float(rows[0]["slippage_bps"]) == pytest.approx(10.0, abs=0.05)
 
+    fx_ref = FakeExecutor(fill_slip=0.0)
+    fx_ref.last_price["BTCUSDT"] = 100.0
+    refreshed = _make_snapshot(equity=4999.5, wallet=4999.7, server_time_ms=t2_ms)
+    fx_ref.fetch_snapshot = MagicMock(return_value=refreshed)
+    eng_ref = LiveEngine(cfg, fx_ref, run_dir=tmp_path / "refresh")
+    eng_ref.state.last_bar_time = f1.index[-1]
+    eng_ref.state.peak_equity = 5000.0
+    eng_ref.state.day_start_equity = 5000.0
+    eng_ref.state.current_day = f1.index[-1].date()
+    eng_ref.process_latest_bar(d2, _make_snapshot(server_time_ms=t2_ms), rules, {"BTCUSDT": 100.0})
+    fx_ref.fetch_snapshot.assert_called_once_with(("BTCUSDT",))
+    assert eng_ref.state.last_equity == pytest.approx(4999.5)
+    assert eng_ref.last_snapshot is refreshed
+    with open(eng_ref.equity_path, encoding="utf-8") as fh:
+        eq_rows = list(csv.DictReader(fh))
+    assert float(eq_rows[-1]["equity"]) == pytest.approx(4999.5)
+    assert float(eq_rows[-1]["wallet_balance"]) == pytest.approx(4999.7)
+
     fx_bad = FakeExecutor(fail_stop=True)
     fx_bad.last_price["BTCUSDT"] = 100.0
     eng_bad = LiveEngine(cfg, fx_bad, run_dir=tmp_path / "bad")
