@@ -178,9 +178,9 @@ def test_fixture_signals_are_causal_under_truncation():
 def test_fixture_source_has_no_lookahead_tokens():
     from pathlib import Path
 
-    source = Path(__file__).with_name("_strategies.py").read_text(encoding="utf-8")
+    source = (Path(__file__).resolve().parents[1] / "src" / "strategies" / "ema_cross.py").read_text(encoding="utf-8")
     for token in ("shift(-", "center=True", "bfill"):
-        assert token not in source, f"look-ahead token bulundu: {token}"
+        assert token not in source, f"look-ahead token found: {token}"
 
 
 def test_assert_causal_features_rejects_future_shift():
