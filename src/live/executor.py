@@ -195,6 +195,7 @@ class BinanceDemoExecutor:
                     "options": {"defaultType": "future", "adjustForTimeDifference": True},
                 }
             )
+            # Legacy set_sandbox_mode is deprecated for Binance USD-M signed endpoints.
             ex.enable_demo_trading(True)
             self.exchange = ex
         self._rules_cache: dict[str, SymbolRules] = {}
@@ -301,6 +302,7 @@ class BinanceDemoExecutor:
             server_time_ms=server_time_ms,
         )
 
+    # Demo create_order often omits fill price/fee, so backfill from order/trade endpoints.
     def _enrich_fill(self, cs: str, oid: str, avg: float, fee: float, filled: float) -> tuple[float, float]:
         if oid and avg <= 0.0:
             try:
@@ -355,6 +357,7 @@ class BinanceDemoExecutor:
         try:
             raw = self.exchange.create_order(cs, "market", side, rounded_qty, None, params)
         except Exception as exc:
+            # Recover idempotently if a retry hits a clientOrderId already accepted by Binance.
             if client_order_id and _is_duplicate_order_error(exc):
                 raw = self.exchange.fetch_order(None, cs, params={"origClientOrderId": client_order_id})
             else:
@@ -404,9 +407,11 @@ class BinanceDemoExecutor:
         if client_order_id:
             params["newClientOrderId"] = client_order_id
         cs = to_ccxt_symbol(symbol)
+        # Passing type='market' with triggerPrice routes STOP_MARKET via Binance Algo Orders in ccxt.
         try:
             raw = self.exchange.create_order(cs, "market", stop_side, rounded_qty, None, params)
         except Exception as exc:
+            # Recover idempotently if a retry hits a clientOrderId already accepted by Binance.
             if client_order_id and _is_duplicate_order_error(exc):
                 open_trig = self.exchange.fetch_open_orders(cs, params={"trigger": True})
                 for item in open_trig or []:

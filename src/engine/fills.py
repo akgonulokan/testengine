@@ -106,6 +106,7 @@ class FillModel:
         tick = float(self.config.tick_size if tick_size is None else tick_size)
         if tick <= 0:
             return float(price)
+        # Round adversely using Decimal (up for buys, down for sells) to avoid float drift.
         d_price = Decimal(str(float(price)))
         d_tick = Decimal(str(tick))
         rounding = ROUND_CEILING if direction == 1 else ROUND_FLOOR
@@ -120,6 +121,7 @@ class FillModel:
                     "qty_below_step", f"Quantity is not positive (qty={qty})."
                 )
             return float(qty)
+        # Floor quantity to exchange step_size so orders never exceed allowed notional/risk.
         d_qty = Decimal(str(float(qty)))
         d_step = Decimal(str(step))
         units = (d_qty / d_step).to_integral_value(rounding=ROUND_FLOOR)

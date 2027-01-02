@@ -80,6 +80,7 @@ def assert_causal_features(
         if opt_col in full.columns:
             sig_cols.append(opt_col)
 
+    # Compare prefix slices against the full run to catch lookahead leakage in features/signals.
     for cut in cut_points:
         part = instance.build_features(raw_frame.iloc[:cut])
         for col in sig_cols:

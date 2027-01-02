@@ -152,6 +152,7 @@ class LiveState:
 
 
 def _is_valid_stop_order(order: ExchangeOrder, pos_direction: int) -> bool:
+    # ccxt maps Binance Algo STOP_MARKET orders to order_type='MARKET' with is_trigger=True.
     expected_side = "sell" if pos_direction == 1 else "buy"
     otype = order.order_type.upper()
     return (
@@ -473,6 +474,7 @@ class LiveEngine:
             return
         old_oid = pos.stop_order_id
         cid = build_client_order_id(self.cfg.session_id, sym, ts, "trl", seq=bar_seq)
+        # Place the new stop before cancelling the old one to avoid an unprotected gap.
         try:
             new_stop = self.executor.place_stop_market(
                 sym,
@@ -587,6 +589,7 @@ class LiveEngine:
             self.save_state()
             return 0
 
+        # Skip stale new entries after downtime while still allowing stop/exit maintenance.
         age_sec = (now_ts - bar_close_t).total_seconds()
         is_stale = self.cfg.max_signal_age_sec > 0 and age_sec > float(self.cfg.max_signal_age_sec)
         if is_stale:
@@ -664,6 +667,7 @@ class LiveEngine:
         self._record_equity(bar_t, snapshot)
         return 1
 
+    # Re-fetch balance/positions after fills so equity.csv reflects fees and opened positions.
     def _refresh_snapshot_if_traded(
         self,
         snapshot: ExchangeSnapshot,

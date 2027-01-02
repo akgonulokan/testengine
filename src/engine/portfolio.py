@@ -186,6 +186,7 @@ def _align_funding(
     ev_ns = series.index.tz_convert("UTC").as_unit("ns").asi8
     delta_ns = int(bar_delta / pd.Timedelta(nanoseconds=1))
 
+    # Assign funding events to [t, t + bar_delta) buckets so timestamps align without lookahead.
     pos = np.searchsorted(idx_ns, ev_ns, side="right") - 1
     valid = pos >= 0
     safe_pos = np.maximum(pos, 0)
@@ -444,6 +445,7 @@ class PortfolioEngine:
                 if not hit:
                     continue
 
+                # Stop-loss is checked before take-profit to keep intrabar ambiguity pessimistic.
                 if pos.is_long:
                     base = min(open_, pos.stop_price)
                     reason = "STOP_GAP" if base < pos.stop_price else "STOP"
@@ -496,6 +498,7 @@ class PortfolioEngine:
                 trades.append(trade)
                 realized_net_sum += trade.net_pnl
 
+            # Use close[i]/atr[i] for trailing updates so the new stop only takes effect on bar i + 1.
             closes = {s: float(arrays[s]["close"][i]) for s in symbols}
             for symbol in acct.positions:
                 pos = acct.positions[symbol]
@@ -759,6 +762,7 @@ class PortfolioEngine:
                 qty = risk_amount / stop_distance
                 notional = min(qty * entry_ref, max_notional)
 
+            # adv_quote[i - 1] avoids using bar i's final volume during entry sizing/impact.
             try:
                 meta = cfg.symbol_meta.get(symbol, {})
                 qty, price, fee = self.fill_model.build(
